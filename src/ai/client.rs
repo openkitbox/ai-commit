@@ -23,8 +23,9 @@ struct ChatRequest {
     messages: Vec<Message>,
     max_tokens: Option<usize>,
     temperature: Option<f32>,
-    /// Disable thinking mode for simple tasks (commit messages).
-    /// DeepSeek V4 defaults to thinking mode which wastes tokens on reasoning.
+    /// Set only when the profile opts in. DeepSeek V4 defaults to thinking mode
+    /// which wastes tokens on reasoning; most other OpenAI-compatible gateways
+    /// reject this non-standard field entirely.
     #[serde(skip_serializing_if = "Option::is_none")]
     thinking: Option<ThinkingConfig>,
 }
@@ -98,17 +99,19 @@ impl AiClient {
         Ok(AiClient { client, config, system_prompt, user_prompt_template })
     }
 
-    pub async fn send_chat_request(&self, messages: Vec<Message>) -> anyhow::Result<String> {
-        // Disable thinking mode — commit message generation doesn't need reasoning.
-        // DeepSeek V4 defaults to thinking mode which can consume all max_tokens on
-        // reasoning alone (finish_reason=length, 0 content tokens).
-        let request = ChatRequest {
+    fn build_request(&self, messages: Vec<Message>) -> ChatRequest {
+        ChatRequest {
             model: self.config.model.clone(),
             messages,
             max_tokens: self.config.max_tokens,
             temperature: self.config.temperature,
-            thinking: Some(ThinkingConfig { r#type: "disabled".to_string() }),
-        };
+            thinking: self.config.disable_thinking.then_some(ThinkingConfig { r#type: "disabled".to_string() }),
+        }
+    }
+
+    pub async fn send_chat_request(&self, messages: Vec<Message>) -> anyhow::Result<String> {
+        // Disable thinking mode only for profiles that need it (e.g. DeepSeek V4).
+        let request = self.build_request(messages);
 
         debug!("Sending chat request to {}", self.config.endpoint);
 
@@ -237,6 +240,38 @@ mod tests {
     fn test_strip_thinking_whitespace_after_tag() {
         let content = "<think >thinking</think >   \n  feat: fix bug  ";
         assert_eq!(strip_thinking_content(content), "feat: fix bug");
+    }
+
+    fn test_client(disable_thinking: bool) -> AiClient {
+        AiClient {
+            client: Client::new(),
+            config: ApiConfig {
+                endpoint: "https://example.com/v1/chat/completions".into(),
+                api_key: "test-key".into(),
+                model: "k3".into(),
+                max_tokens: Some(4096),
+                temperature: Some(0.2),
+                disable_thinking,
+            },
+            system_prompt: "system".into(),
+            user_prompt_template: "{diff}".into(),
+        }
+    }
+
+    #[test]
+    fn test_request_omits_thinking_by_default() {
+        let client = test_client(false);
+        let request = client.build_request(vec![]);
+        let json = serde_json::to_value(request).unwrap();
+        assert!(json.get("thinking").is_none());
+    }
+
+    #[test]
+    fn test_request_sends_thinking_when_enabled() {
+        let client = test_client(true);
+        let request = client.build_request(vec![]);
+        let json = serde_json::to_value(request).unwrap();
+        assert_eq!(json["thinking"]["type"], "disabled");
     }
 
     #[test]

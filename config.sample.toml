@@ -7,6 +7,8 @@ model = "doubao-1-5-pro-32k-250115"
 api_key = "your-doubao-api-key"
 max_tokens = 4096
 temperature = 0.7
+# Off by default: many OpenAI-compatible gateways reject the `thinking` field.
+disable_thinking = false
 
 [profiles.deepseek]
 endpoint = "https://api.deepseek.com/chat/completions"
@@ -14,6 +16,8 @@ model = "deepseek-chat"
 api_key = "your-deepseek-api-key"
 max_tokens = 4096
 temperature = 0.7
+# DeepSeek V4 defaults to reasoning mode; set true to send thinking:disabled.
+disable_thinking = true
 
 # API keys are stored directly in each profile and masked by `config show`.
 [commit]

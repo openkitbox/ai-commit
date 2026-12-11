@@ -69,6 +69,7 @@ pub fn show_config() -> Result<()> {
             println!("  api_key = \"{}\"", api_key_status.bright_green());
             println!("  max_tokens = {}", profile.max_tokens);
             println!("  temperature = {}", profile.temperature);
+            println!("  disable_thinking = {}", profile.disable_thinking);
             println!();
         }
     } else {

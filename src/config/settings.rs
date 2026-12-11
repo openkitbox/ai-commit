@@ -31,6 +31,11 @@ pub(crate) struct ModelProfile {
     pub(crate) max_tokens: usize,
     #[serde(default = "default_temperature")]
     pub(crate) temperature: f32,
+    /// Send `thinking: {"type": "disabled"}` for models (e.g. DeepSeek V4) that
+    /// default to reasoning mode. Off by default because many OpenAI-compatible
+    /// gateways reject the non-standard field.
+    #[serde(default)]
+    pub(crate) disable_thinking: bool,
 }
 
 fn default_active_profile() -> String {
@@ -55,6 +60,7 @@ pub struct ApiConfig {
     pub model: String,
     pub max_tokens: Option<usize>,
     pub temperature: Option<f32>,
+    pub disable_thinking: bool,
 }
 
 impl ModelProfile {
@@ -65,6 +71,7 @@ impl ModelProfile {
             api_key: String::new(),
             max_tokens: default_max_tokens(),
             temperature: default_temperature(),
+            disable_thinking: false,
         }
     }
 }
@@ -334,6 +341,7 @@ fn resolve_profile(profile_name: &str, profile: &ModelProfile) -> Result<ApiConf
         model: profile.model.clone(),
         max_tokens: Some(profile.max_tokens),
         temperature: Some(profile.temperature),
+        disable_thinking: profile.disable_thinking,
     })
 }
 
@@ -351,6 +359,7 @@ mod tests {
         assert!(config.profiles.contains_key("default"));
         assert!(config.profiles["default"].model.is_empty());
         assert!(config.profiles["default"].api_key.is_empty());
+        assert!(!config.profiles["default"].disable_thinking);
     }
 
     #[test]
@@ -420,6 +429,34 @@ temperature = 0.4
         assert_eq!(api_config.api_key, "deepseek-secret");
         assert_eq!(api_config.max_tokens, Some(2048));
         assert_eq!(api_config.temperature, Some(0.4));
+        assert!(!api_config.disable_thinking);
+    }
+
+    #[test]
+    fn test_disable_thinking_is_opt_in_per_profile() {
+        let config: AppConfig = toml::from_str(
+            r#"
+active_profile = "deepseek"
+
+[profiles.deepseek]
+endpoint = "https://deepseek.example/v1"
+model = "deepseek-chat"
+api_key = "deepseek-secret"
+disable_thinking = true
+
+[profiles.other]
+endpoint = "https://gateway.example/v1"
+model = "k3"
+api_key = "other-secret"
+"#,
+        )
+        .unwrap();
+
+        assert!(config.resolve_api_config().unwrap().disable_thinking);
+
+        let mut config = config;
+        config.active_profile = "other".into();
+        assert!(!config.resolve_api_config().unwrap().disable_thinking);
     }
 
     #[test]
@@ -480,5 +517,6 @@ model = "test-model"
         assert_eq!(parsed.active_profile, config.active_profile);
         assert_eq!(parsed.profiles["default"].model, config.profiles["default"].model);
         assert_eq!(parsed.profiles["default"].api_key, config.profiles["default"].api_key);
+        assert_eq!(parsed.profiles["default"].disable_thinking, config.profiles["default"].disable_thinking);
     }
 }
